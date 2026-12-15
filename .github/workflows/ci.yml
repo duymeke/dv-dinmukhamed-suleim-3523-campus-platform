@@ -1,5 +1,5 @@
-# Starting point only: lint + tests. Extending it (build, security scans,
-# push to a registry, deploy, rollback) is part of your project.
+# Runs on every pull request and on main. Every job is a required check:
+# if any gate fails, the PR cannot be merged (branch protection on main).
 name: ci
 
 on:
@@ -10,8 +10,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  lint-test:
+    name: lint and tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,3 +28,80 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check . && ruff format --check .
       - run: pytest -q
+      - name: shellcheck
+        run: shellcheck ops/*.sh db/init/*.sh
+
+  gitleaks:
+    name: secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # scan the full history, not just the last commit
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependency-audit:
+    name: dependency audit (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      - run: pip-audit -r requirements.txt --strict
+
+  iac-scan:
+    name: IaC scan (trivy config)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install trivy
+        run: |
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
+          sudo apt-get update -q && sudo apt-get install -y -q trivy
+      - name: scan Dockerfile, Terraform and Kubernetes manifests
+        run: trivy config --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore .
+
+  image:
+    name: build and image scan (trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build image
+        run: docker build -t internship-offers:${{ github.sha }} .
+      - name: image size
+        run: docker image ls internship-offers:${{ github.sha }} --format 'image size {{.Size}}' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: install trivy
+        run: |
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
+          sudo apt-get update -q && sudo apt-get install -y -q trivy
+      - name: fail on HIGH/CRITICAL vulnerabilities
+        run: trivy image --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed --ignorefile .trivyignore internship-offers:${{ github.sha }}
+
+  password-policy:
+    name: password policy check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - name: start the app (SQLite, variant policy 15 / no symbol)
+        env:
+          SECRET_KEY: ci-only-not-a-secret-ci-only-not-a-secret
+          DB_URL: "sqlite://"
+          BUCKET: /tmp/uploads
+          PASSWORD_MIN_LENGTH: "15"
+          PASSWORD_REQUIRE_SYMBOL: "no"
+        run: |
+          nohup uvicorn app.main:app --port 8000 > app.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs localhost:8000/healthz && break; sleep 1; done
+      - run: ops/check-password-policy.sh http://localhost:8000
