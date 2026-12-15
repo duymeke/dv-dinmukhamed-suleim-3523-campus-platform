@@ -1,4 +1,8 @@
-"""Password policy checker, used by the security checks of the project."""
+"""Password policy checker, used by the security checks of the project.
+
+Variant policy: minimum length 15, a symbol is NOT required.
+Both values come from PASSWORD_MIN_LENGTH and PASSWORD_REQUIRE_SYMBOL.
+"""
 
 import string
 
@@ -12,13 +16,14 @@ COMMON_PASSWORDS = {
 # fmt: on
 
 
-def check_password(password: str, min_length: int = 12) -> dict:
+def check_password(password: str, min_length: int = 15, require_symbol: bool = False) -> dict:
     rules = {
         "min_length": len(password) >= min_length,
         "has_upper": any(c.isupper() for c in password),
         "has_lower": any(c.islower() for c in password),
         "has_digit": any(c.isdigit() for c in password),
-        "has_symbol": any(c in string.punctuation for c in password),
         "not_common": password.lower() not in COMMON_PASSWORDS,
     }
-    return {"ok": all(rules.values()), "min_length": min_length, "rules": rules}
+    if require_symbol:
+        rules["has_symbol"] = any(c in string.punctuation for c in password)
+    return {"ok": all(rules.values()), "min_length": min_length, "require_symbol": require_symbol, "rules": rules}

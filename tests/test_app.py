@@ -34,12 +34,16 @@ def test_home_and_info_show_owner(client):
 
 
 def test_items_crud(client):
-    r = client.post("/api/items", json={"title": "Lab 1", "description": "docker"})
+    offer = {"title": "Junior DevOps intern", "company": "Kaspi", "location": "Almaty", "description": "3 months"}
+    r = client.post("/api/items", json=offer)
     assert r.status_code == 201
     item_id = r.json()["id"]
-    assert client.get(f"/api/items/{item_id}").json()["title"] == "Lab 1"
-    r = client.put(f"/api/items/{item_id}", json={"title": "Lab 1 v2"})
-    assert r.json()["title"] == "Lab 1 v2"
+    got = client.get(f"/api/items/{item_id}").json()
+    assert got["title"] == "Junior DevOps intern"
+    assert got["company"] == "Kaspi"
+    assert got["location"] == "Almaty"
+    r = client.put(f"/api/items/{item_id}", json={"title": "DevOps intern", "company": "Kaspi"})
+    assert r.json()["title"] == "DevOps intern"
     assert len(client.get("/api/items").json()) == 1
     assert client.delete(f"/api/items/{item_id}").status_code == 204
     assert client.get(f"/api/items/{item_id}").status_code == 404
@@ -66,6 +70,15 @@ def test_password_checker(client):
     assert weak["rules"]["not_common"] is False
     assert check_password("Str0ng!Passw0rd#2026")["ok"] is True
     assert check_password("Short1!", min_length=12)["rules"]["min_length"] is False
+
+
+def test_variant_password_policy(client):
+    """Variant: min length 15, symbol not required."""
+    check = lambda pw: client.post("/api/admin/check-password", json={"password": pw}).json()  # noqa: E731
+    assert check("Abcdefgh12345")["ok"] is False  # 13 chars: too short
+    assert check("Internship2026Offers")["ok"] is True  # 20 chars, no symbol: allowed
+    assert check("Internship2026Offers")["min_length"] == 15
+    assert check_password("internship2026offers", require_symbol=True)["rules"]["has_symbol"] is False
 
 
 def test_secret_key_required(monkeypatch):
