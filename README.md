@@ -174,3 +174,38 @@ ops/gen-local-env.sh          # .env with random passwords that pass the policy
 docker compose up --build     # app + MySQL + ClickHouse
 ops/verify-db-roles.sh        # app_ro cannot INSERT, app_rw cannot DROP, weak password rejected
 ```
+
+## Operations scripts
+
+| Script | What it does |
+|---|---|
+| `ops/healthcheck.sh <url>` | checks `/healthz`, `/readyz`, `/info` and latency (≤ 800 ms); exit 1 if unhealthy |
+| `ops/backup.sh all <dir> gs://<bucket>/mysql` | `mysqldump` → gzip → checksum → upload to GCS |
+| `ops/restore.sh latest gs://<bucket>/mysql --yes` | downloads the newest dump, checks the checksum, loads it |
+| `ops/verify-db-roles.sh [compose\|k8s]` | proves least privilege and the password policy |
+
+Backups run as a Kubernetes CronJob at `14 3 * * *` (UTC). The backup bucket
+deletes objects older than 30 days with a lifecycle rule.
+
+## Troubleshooting: the app is down
+
+Work from the outside in: URL → Ingress → Service → Pods → DB.
+
+```bash
+ops/healthcheck.sh http://<ingress-ip>                  # which check fails?
+kubectl -n dv-dinmukhamed-suleim-3523 get pods -o wide   # CrashLoopBackOff? Pending? which node?
+kubectl -n dv-dinmukhamed-suleim-3523 describe pod <pod> # events: probes, OOMKilled, image pull
+kubectl -n dv-dinmukhamed-suleim-3523 logs <pod> --previous   # logs of the crashed container
+kubectl -n dv-dinmukhamed-suleim-3523 get endpoints,svc,ingress   # does the Service have endpoints?
+kubectl -n dv-dinmukhamed-suleim-3523 rollout history deploy/dv-dinmukhamed-suleim-3523-app
+kubectl -n dv-dinmukhamed-suleim-3523 exec -it mysql-0 -- mysqladmin -uroot -p ping   # DB alive?
+kubectl -n dv-dinmukhamed-suleim-3523 run net --rm -it --image=busybox -- \
+  sh -c 'nc -zv dv-dinmukhamed-suleim-3523-mysql 3306'   # DB reachable from the cluster?
+kubectl top pods -n dv-dinmukhamed-suleim-3523; kubectl get nodes   # CPU/memory, node NotReady?
+```
+
+On a VM (or locally): `ss -tlnp | grep 8000` (is it listening?), `curl -v localhost:8000/readyz`,
+`journalctl -u <service> -n 100`, `docker compose logs -f app`.
+
+Quick fixes: bad release → `kubectl rollout undo deploy/dv-dinmukhamed-suleim-3523-app`;
+DB password rotated → re-sync the Secret and `kubectl rollout restart`; data lost → `ops/restore.sh`.
