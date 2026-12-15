@@ -13,7 +13,7 @@ fmt:
 	.venv/bin/ruff format . && .venv/bin/ruff check --fix .
 
 build:
-	docker build -t campus-app:dev .
+	docker build -t internship-offers:dev .
 
 up:
 	docker compose up --build -d
