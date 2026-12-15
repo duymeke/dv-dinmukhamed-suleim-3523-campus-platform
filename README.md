@@ -155,3 +155,22 @@ course and variant:
 
 Keep the app code mostly as it is: you're graded on how you build, ship, secure
 and run it, not on new features.
+
+## Database (MySQL, least privilege)
+
+| Role | Grants | Used by |
+|---|---|---|
+| `admin` | ALL on `internships.*` | schema changes (`sql/schema.mysql.sql`) |
+| `app_rw` | SELECT, INSERT, UPDATE, DELETE on `internships.items` | the app |
+| `app_ro` | SELECT on `internships.*` | Grafana, reporting |
+| `backup` | SELECT, LOCK TABLES, SHOW VIEW, EVENT, TRIGGER, PROCESS | `ops/backup.sh` |
+| `exporter` | PROCESS, REPLICATION CLIENT, SELECT | mysqld_exporter |
+
+Password policy in MySQL (`db/init/01-password-policy.sql`): `validate_password.length=15`,
+`special_char_count=0` (symbol not required), mixed case and a digit required.
+
+```bash
+ops/gen-local-env.sh          # .env with random passwords that pass the policy
+docker compose up --build     # app + MySQL + ClickHouse
+ops/verify-db-roles.sh        # app_ro cannot INSERT, app_rw cannot DROP, weak password rejected
+```
