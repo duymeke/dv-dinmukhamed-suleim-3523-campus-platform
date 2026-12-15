@@ -1,17 +1,43 @@
-# campus-app — final project template
+# Internship Offers Platform
 
-> **CSS4003 DevOps 2 — Final Project template (Narxoz University).** Click **“Use this template”** to create your own public repo.
-> Assignment: [final-project.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project.pdf) · Rubric: [final-project-rubric.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project-rubric.pdf) · Report template: [final-project-report-template.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project-report-template.pdf) · Free tier guide: [free-tier-guide.pdf](https://weeebdev-edu.github.io/css4003/pdfs/free-tier-guide.pdf)
+**CSS4003 DevOps 2 final project** · Dinmukhamed Suleim · prefix `dv-dinmukhamed-suleim-3523`
 
+A small FastAPI service that stores **internship offers** (position, company,
+location, description), run like a production service on Google Cloud:
+own VPC, GKE, self-hosted MySQL and ClickHouse, Secret Manager, security
+gates in CI, Prometheus/Grafana monitoring and Cloud Logging via Fluent Bit,
+all built with Terraform.
 
-A small, production-shaped web service that you **deploy and operate** for your
-final project. The app is done for you, already observable and configurable.
-Your job is everything around it: infrastructure, containers, orchestration,
-CI/CD, secrets, monitoring, logging, security and the database.
+## Variant
 
-Click **Use this template** to create your own repository (public, so it works
-as a portfolio). Read your course's final-project assignment for the exact
-requirements and your personal variant.
+| Field | Value | Where it is applied |
+|---|---|---|
+| theme | Internship offers | `APP_NAME=internship-offers`, offer fields (`company`, `location`), this README |
+| resource_prefix | `dv-dinmukhamed-suleim-3523` | start of every GCP and Kubernetes resource name |
+| vpc_cidr | `10.43.0.0/16` | VPC and subnets (`infra/`) |
+| db_engine | mysql | self-hosted MySQL 8.4 (`sql/roles.mysql.sql`, StatefulSet) |
+| clickhouse_required | yes | ClickHouse receives `events`; dashboard panel reads them |
+| cluster | managed-k8s-if-credits | GKE zonal cluster, 2 nodes (GCP $300 trial credits) |
+| logging_stack | cloudlogging-fluentbit | Fluent Bit → Google Cloud Logging |
+| password_min_length | 15 | MySQL `validate_password.length`, `PASSWORD_MIN_LENGTH`, CI check |
+| password_require_symbol | no | `validate_password.special_char_count=0`, `PASSWORD_REQUIRE_SYMBOL=no` |
+| hpa_cpu_target | 70 | HorizontalPodAutoscaler `averageUtilization: 70` |
+| alert_error_rate_pct | 5 | Prometheus alert: 5xx rate > 5 % |
+| alert_p95_ms | 800 | Prometheus alert: p95 latency > 800 ms |
+| backup_cron_utc | `14 3 * * *` | backup CronJob schedule |
+| backup_retention_days | 30 | lifecycle rule on the backup bucket |
+
+## Offer API
+
+```bash
+curl -X POST localhost:8000/api/items -H 'content-type: application/json' \
+  -d '{"title":"Junior DevOps intern","company":"Acme","location":"Almaty","description":"3 months, paid"}'
+curl localhost:8000/api/items
+```
+
+---
+
+*The sections below come from the course template and describe the app itself.*
 
 ## What the app does
 
