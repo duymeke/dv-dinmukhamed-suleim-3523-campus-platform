@@ -209,3 +209,15 @@ On a VM (or locally): `ss -tlnp | grep 8000` (is it listening?), `curl -v localh
 
 Quick fixes: bad release → `kubectl rollout undo deploy/dv-dinmukhamed-suleim-3523-app`;
 DB password rotated → re-sync the Secret and `kubectl rollout restart`; data lost → `ops/restore.sh`.
+
+## CI security gates (every PR, failure blocks the merge)
+
+| Gate | Tool | Fails when |
+|---|---|---|
+| secret scan | gitleaks (full history) | any secret in any commit |
+| image scan | Trivy | a fixable HIGH or CRITICAL vulnerability in the image |
+| dependency audit | pip-audit | a known vulnerability in `requirements.txt` |
+| IaC scan | `trivy config` | HIGH/CRITICAL misconfiguration in Dockerfile, Terraform, manifests |
+| password policy | `ops/check-password-policy.sh` | a weak password is accepted or a strong one rejected |
+
+Accepted exceptions live in `.trivyignore`, one per line, each with a reason.

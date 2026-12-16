@@ -1,0 +1,13 @@
+# gitleaks config: default rules + an allowlist for documented placeholders.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Placeholder values that are not real secrets"
+paths = [
+  '''\.env\.example$''',
+]
+regexes = [
+  '''ChangeMeLocal[A-Za-z0-9]*''',
+  '''ci-only-not-a-secret''',
+]
