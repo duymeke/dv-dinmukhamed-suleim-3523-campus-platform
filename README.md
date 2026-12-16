@@ -180,11 +180,11 @@ ops/verify-db-roles.sh        # app_ro cannot INSERT, app_rw cannot DROP, weak p
 | Script | What it does |
 |---|---|
 | `ops/healthcheck.sh <url>` | checks `/healthz`, `/readyz`, `/info` and latency (≤ 800 ms); exit 1 if unhealthy |
-| `ops/backup.sh all <dir> gs://<bucket>/mysql` | `mysqldump` → gzip → checksum → upload to GCS |
-| `ops/restore.sh latest gs://<bucket>/mysql --yes` | downloads the newest dump, checks the checksum, loads it |
+| `ops/backup.sh all <dir> s3://<bucket>/mysql` | `mysqldump` → gzip → checksum → upload to S3 |
+| `ops/restore.sh latest s3://<bucket>/mysql --yes` | downloads the newest dump, checks the checksum, loads it |
 | `ops/verify-db-roles.sh [compose\|k8s]` | proves least privilege and the password policy |
 
-Backups run as a Kubernetes CronJob at `14 3 * * *` (UTC). The backup bucket
+Backups run as a Kubernetes CronJob at `14 3 * * *` (UTC). The S3 backup bucket
 deletes objects older than 30 days with a lifecycle rule.
 
 ## Troubleshooting: the app is down

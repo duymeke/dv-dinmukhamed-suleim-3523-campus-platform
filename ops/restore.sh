@@ -2,9 +2,9 @@
 # Restore MySQL from a backup made by ops/backup.sh.
 #
 # Usage:
-#   ops/restore.sh fetch <gs://bucket/prefix> <out-dir>   download the LATEST dump, print its path
+#   ops/restore.sh fetch <s3://bucket/prefix> <out-dir>   download the LATEST dump, print its path
 #   ops/restore.sh load  <file.sql.gz> --yes              load a dump into MySQL (replaces data)
-#   ops/restore.sh latest <gs://bucket/prefix> --yes      fetch + load
+#   ops/restore.sh latest <s3://bucket/prefix> --yes      fetch + load
 #
 # Environment: MYSQL_HOST (mysql), MYSQL_PORT (3306), MYSQL_USER (admin),
 #              MYSQL_PASSWORD or MYSQL_PASSWORD_FILE
@@ -23,12 +23,23 @@ password() {
 
 fetch() {
   local src="${1%/}" out_dir="$2" latest
-  command -v gcloud >/dev/null || die "gcloud not found"
-  # names contain a UTC timestamp, so the last one in sort order is the newest
-  latest="$(gcloud storage ls "$src/*.sql.gz" | sort | tail -1)"
-  [[ -n "$latest" ]] || die "no backups under $src"
   mkdir -p "$out_dir"
-  gcloud storage cp "$latest" "$latest.sha256" "$out_dir/" >&2
+  # names contain a UTC timestamp, so the last one in sort order is the newest
+  case "$src" in
+    s3://*)
+      command -v aws >/dev/null || die "aws CLI not found"
+      latest="$(aws s3 ls "$src/" | awk '{print $4}' | grep '\.sql\.gz$' | sort | tail -1)"
+      [[ -n "$latest" ]] || die "no backups under $src"
+      latest="$src/$latest"
+      aws s3 cp --only-show-errors "$latest" "$out_dir/" >&2
+      aws s3 cp --only-show-errors "$latest.sha256" "$out_dir/" >&2 ;;
+    gs://*)
+      command -v gcloud >/dev/null || die "gcloud not found"
+      latest="$(gcloud storage ls "$src/*.sql.gz" | sort | tail -1)"
+      [[ -n "$latest" ]] || die "no backups under $src"
+      gcloud storage cp "$latest" "$latest.sha256" "$out_dir/" >&2 ;;
+    *) die "source must be s3://bucket/prefix or gs://bucket/prefix" ;;
+  esac
   local file
   file="$out_dir/$(basename "$latest")"
   (cd "$out_dir" && sha256sum -c "$(basename "$file").sha256" >&2) || die "checksum mismatch"
