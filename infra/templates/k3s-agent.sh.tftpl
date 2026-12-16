@@ -1,0 +1,15 @@
+#!/bin/bash
+# k3s agent bootstrap (cloud-init user data): joins the server automatically.
+set -euxo pipefail
+exec > >(tee -a /var/log/k3s-bootstrap.log) 2>&1
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y curl
+
+# wait until the server API answers (the server may still be installing)
+until curl -sk --max-time 5 https://${server_ip}:6443/ping >/dev/null; do sleep 10; done
+
+curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL='${k3s_channel}' K3S_URL='https://${server_ip}:6443' K3S_TOKEN='${k3s_token}' sh -s - agent \
+  --node-label node-role=app
+echo "k3s agent bootstrap done"
