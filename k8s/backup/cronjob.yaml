@@ -1,0 +1,55 @@
+# Variant backup: every day at 03:14 UTC. Retention (30 days) is the S3 lifecycle rule.
+# Step 1 (init container, mysql image): mysqldump -> /backup/*.sql.gz + .sha256
+# Step 2 (aws-cli image, node role):    upload to s3://dv-dinmukhamed-suleim-3523-backups/mysql/
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dv-dinmukhamed-suleim-3523-backup
+spec:
+  schedule: "14 3 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-backup
+            db-client/mysql: "true"
+        spec:
+          restartPolicy: OnFailure
+          initContainers:
+            - name: dump
+              image: mysql:8.4.6
+              command: ["bash", "/ops/backup.sh", "dump", "/backup"]
+              env:
+                - { name: MYSQL_HOST, value: dv-dinmukhamed-suleim-3523-mysql }
+                - { name: MYSQL_USER, value: backup }
+                - { name: MYSQL_PASSWORD_FILE, value: /run/secrets/mysql/backup-password }
+              volumeMounts:
+                - { name: work, mountPath: /backup }
+                - { name: scripts, mountPath: /ops }
+                - { name: secrets, mountPath: /run/secrets/mysql, readOnly: true }
+          containers:
+            - name: upload
+              image: amazon/aws-cli:2.22.0
+              command: ["bash", "/ops/backup.sh", "upload", "/backup", "s3://dv-dinmukhamed-suleim-3523-backups/mysql"]
+              env:
+                - { name: AWS_DEFAULT_REGION, value: us-east-1 }
+              volumeMounts:
+                - { name: work, mountPath: /backup }
+                - { name: scripts, mountPath: /ops }
+          volumes:
+            - name: work
+              emptyDir: {}
+            - name: scripts
+              configMap:
+                name: dv-dinmukhamed-suleim-3523-ops-scripts
+                defaultMode: 0555
+            - name: secrets
+              secret:
+                secretName: dv-dinmukhamed-suleim-3523-mysql

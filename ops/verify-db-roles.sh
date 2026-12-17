@@ -5,7 +5,7 @@
 #   the server rejects a password shorter than 15 characters
 # Usage: ops/verify-db-roles.sh [compose|k8s]
 #   compose (default): runs mysql inside the local compose "mysql" container
-#   k8s:               runs mysql inside the mysql-0 pod (namespace from $NAMESPACE)
+#   k8s:               runs mysql inside the MySQL pod (namespace from $NAMESPACE)
 # Passwords are read from .env (compose) or from the Kubernetes Secret (k8s).
 set -euo pipefail
 
@@ -30,7 +30,7 @@ else
   NS="${NAMESPACE:-dv-dinmukhamed-suleim-3523}"
   secret() { kubectl -n "$NS" get secret dv-dinmukhamed-suleim-3523-mysql -o "jsonpath={.data.$1}" | base64 -d; }
   RW_PW="$(secret app-rw-password)"; RO_PW="$(secret app-ro-password)"; ADMIN_PW="$(secret admin-password)"
-  run() { kubectl -n "$NS" exec -i mysql-0 -c mysql -- env MYSQL_PWD="$2" mysql -h127.0.0.1 -u"$1" "$DB" -e "$3"; }
+  run() { kubectl -n "$NS" exec -i dv-dinmukhamed-suleim-3523-mysql-0 -c mysql -- env MYSQL_PWD="$2" mysql -h127.0.0.1 -u"$1" "$DB" -e "$3"; }
 fi
 
 fail=0

@@ -1,0 +1,88 @@
+# Self-hosted MySQL 8.4 (variant). One replica on the server node (node-role=data),
+# data on a local-path volume. Only reachable inside the cluster (ClusterIP +
+# NetworkPolicy); the node itself is in a private subnet.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-dinmukhamed-suleim-3523-mysql
+  labels:
+    app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-mysql
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-mysql
+  ports:
+    - name: mysql
+      port: 3306
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dv-dinmukhamed-suleim-3523-mysql
+  labels:
+    app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-mysql
+spec:
+  serviceName: dv-dinmukhamed-suleim-3523-mysql
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-mysql
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-mysql
+    spec:
+      nodeSelector:
+        node-role: data
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: mysql
+          image: mysql:8.4.6
+          ports:
+            - name: mysql
+              containerPort: 3306
+          env:
+            - { name: MYSQL_ROOT_PASSWORD_FILE, value: /run/secrets/mysql/root-password }
+            - { name: MYSQL_ADMIN_PASSWORD_FILE, value: /run/secrets/mysql/admin-password }
+            - { name: MYSQL_APP_RW_PASSWORD_FILE, value: /run/secrets/mysql/app-rw-password }
+            - { name: MYSQL_APP_RO_PASSWORD_FILE, value: /run/secrets/mysql/app-ro-password }
+            - { name: MYSQL_BACKUP_PASSWORD_FILE, value: /run/secrets/mysql/backup-password }
+            - { name: MYSQL_EXPORTER_PASSWORD_FILE, value: /run/secrets/mysql/exporter-password }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "MYSQL_PWD=$(cat /run/secrets/mysql/root-password) mysqladmin -uroot -h127.0.0.1 ping"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "MYSQL_PWD=$(cat /run/secrets/mysql/root-password) mysqladmin -uroot -h127.0.0.1 ping"]
+            initialDelaySeconds: 120
+            periodSeconds: 20
+            failureThreshold: 5
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/mysql }
+            - { name: secrets, mountPath: /run/secrets/mysql, readOnly: true }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d/01-password-policy.sql, subPath: 01-password-policy.sql }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d/02-schema.sql, subPath: 02-schema.sql }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d/03-roles.sh, subPath: 03-roles.sh }
+            - { name: init, mountPath: /roles.mysql.sql, subPath: roles.mysql.sql }
+      volumes:
+        - name: secrets
+          secret:
+            secretName: dv-dinmukhamed-suleim-3523-mysql
+        - name: init
+          configMap:
+            name: dv-dinmukhamed-suleim-3523-mysql-init
+            defaultMode: 0555
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 10Gi
