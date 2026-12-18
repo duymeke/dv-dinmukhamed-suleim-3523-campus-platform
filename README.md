@@ -281,3 +281,15 @@ kubectl -n monitoring port-forward svc/dv-dinmukhamed-suleim-3523-mon-grafana 30
 
 Dashboard: requests/s, error %, p95 (with the alert lines), replicas and restarts,
 node CPU and memory, MySQL, and offer events per hour from ClickHouse.
+
+## Logging
+
+Fluent Bit runs as a DaemonSet (`ops/install-logging.sh`, values in `logging/`) and ships
+container logs to CloudWatch Logs, group `/dv-dinmukhamed-suleim-3523/k8s`, one stream per pod.
+The app writes one JSON line per request with a `request_id`, so one request can be
+followed across pods:
+
+```bash
+curl -H 'x-request-id: demo-123' "$URL/api/items"
+ops/find-request.sh demo-123
+```

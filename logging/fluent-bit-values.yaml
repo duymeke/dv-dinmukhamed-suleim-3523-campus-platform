@@ -1,0 +1,54 @@
+# Helm values for Fluent Bit (variant logging stack: cloud logging + Fluent Bit).
+# DaemonSet on every node: reads container logs, adds Kubernetes metadata,
+# parses the app's JSON lines and ships them to Amazon CloudWatch Logs,
+# log group /dv-dinmukhamed-suleim-3523/k8s (created by Terraform, 14-day retention).
+# AWS access: the node's instance role through IMDSv2 (hop limit 2), no keys.
+fullnameOverride: dv-dinmukhamed-suleim-3523-fluent-bit
+
+resources:
+  requests: { cpu: 20m, memory: 48Mi }
+  limits: { memory: 128Mi }
+
+config:
+  service: |
+    [SERVICE]
+        Daemon Off
+        Flush 5
+        Log_Level info
+        Parsers_File /fluent-bit/etc/parsers.conf
+        Parsers_File /fluent-bit/etc/conf/custom_parsers.conf
+        HTTP_Server On
+        HTTP_Listen 0.0.0.0
+        HTTP_Port 2020
+        Health_Check On
+
+  inputs: |
+    [INPUT]
+        Name tail
+        Path /var/log/containers/*_dv-dinmukhamed-suleim-3523_*.log,/var/log/containers/*_monitoring_*.log,/var/log/containers/*_kube-system_*.log
+        multiline.parser cri
+        Tag kube.*
+        Mem_Buf_Limit 10MB
+        Skip_Long_Lines On
+
+  filters: |
+    [FILTER]
+        Name kubernetes
+        Match kube.*
+        Merge_Log On
+        Keep_Log Off
+        K8S-Logging.Parser On
+        K8S-Logging.Exclude On
+        Labels Off
+        Annotations Off
+
+  outputs: |
+    [OUTPUT]
+        Name cloudwatch_logs
+        Match kube.*
+        region us-east-1
+        log_group_name /dv-dinmukhamed-suleim-3523/k8s
+        log_stream_prefix k8s-
+        log_stream_template $kubernetes['namespace_name'].$kubernetes['pod_name']
+        auto_create_group false
+        retry_limit 5
