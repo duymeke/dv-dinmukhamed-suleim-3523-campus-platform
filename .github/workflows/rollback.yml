@@ -1,0 +1,38 @@
+# One-click rollback: Actions -> rollback -> Run workflow.
+# Leave "tag" empty to go back to the previous ReplicaSet (kubectl rollout undo),
+# or give an existing image tag (git sha or vX.Y.Z) to roll forward/back to it.
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag to deploy (empty = previous revision)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      AWS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: us-east-1
+      - name: roll back through SSM
+        run: |
+          if [[ -n "${{ inputs.tag }}" ]]; then
+            ops/ssm-rollout.sh "${{ inputs.tag }}"
+          else
+            ops/ssm-rollout.sh --undo
+          fi
+      - run: ops/healthcheck.sh -r 10 -t 2000 "${{ vars.APP_URL }}"

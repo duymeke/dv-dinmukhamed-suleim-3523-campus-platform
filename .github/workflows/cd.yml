@@ -1,0 +1,119 @@
+# Continuous delivery.
+#   push to main      -> build, scan, push <ECR>:<git sha> -> deploy (environment "staging")
+#   tag vX.Y.Z        -> promote the SAME image as <ECR>:vX.Y.Z -> manual approval
+#                        (environment "production") -> deploy -> GitHub Release
+#
+# Credentials: AWS Academy Learner Lab cannot create an OIDC role, so the job uses the
+# lab's SHORT-LIVED session credentials (expire after ~4 h) stored as repository
+# secrets AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN.
+# No long-lived key exists anywhere. Refresh the three secrets when a lab session starts.
+#
+# Deploy: the cluster API is private, so the job asks the k3s server to roll out the
+# new image through AWS SSM Run Command (no SSH, no public API).
+name: cd
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write # create GitHub Releases
+
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPO: dv-dinmukhamed-suleim-3523/internship-offers
+  NS: dv-dinmukhamed-suleim-3523
+  DEPLOY: dv-dinmukhamed-suleim-3523-app
+
+jobs:
+  build:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: build and push <ECR>:<git sha>
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ steps.meta.outputs.tag }}
+        run: |
+          docker build --label org.opencontainers.image.revision="$GITHUB_SHA" -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "pushed \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-staging:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: roll out through SSM
+        run: ops/ssm-rollout.sh "${{ needs.build.outputs.tag }}"
+      - name: smoke test through the ALB
+        run: ops/healthcheck.sh -r 10 -t 2000 "${{ vars.APP_URL }}"
+
+  promote:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: tag the already-tested image <git sha> as <vX.Y.Z> (no rebuild)
+        run: |
+          SHA_TAG="${GITHUB_SHA::12}"
+          manifest="$(aws ecr batch-get-image --repository-name "$ECR_REPO" \
+            --image-ids imageTag="$SHA_TAG" --query 'images[0].imageManifest' --output text)"
+          if [[ -z "$manifest" || "$manifest" == None ]]; then
+            echo "image $SHA_TAG not found: merge to main first, then tag that commit" >&2; exit 1
+          fi
+          aws ecr put-image --repository-name "$ECR_REPO" --image-tag "$GITHUB_REF_NAME" \
+            --image-manifest "$manifest" >/dev/null
+          echo "promoted \`$SHA_TAG\` -> \`$GITHUB_REF_NAME\`" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-production:
+    needs: promote
+    runs-on: ubuntu-latest
+    environment: production # required reviewer = manual approval
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: roll out through SSM
+        run: ops/ssm-rollout.sh "$GITHUB_REF_NAME"
+      - name: smoke test through the ALB
+        run: ops/healthcheck.sh -r 10 -t 2000 "${{ vars.APP_URL }}"
+      - name: GitHub Release with notes from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes

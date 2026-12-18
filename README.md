@@ -244,3 +244,19 @@ ops/install-addons.sh                        # External Secrets Operator (once)
 ops/deploy.sh <git-sha|vX.Y.Z>               # apply everything, wait for rollout
 ops/verify-db-roles.sh k8s                   # least-privilege proof in the cluster
 ```
+
+## CI/CD
+
+| Trigger | What happens |
+|---|---|
+| pull request | `ci.yml`: lint, tests, 5 security gates (must pass to merge) |
+| merge to `main` | `cd.yml`: build → push `<ECR>:<git sha>` → roll out (environment `staging`) → smoke test |
+| tag `vX.Y.Z` | `cd.yml`: re-tag the same image as `vX.Y.Z` → **manual approval** (environment `production`) → roll out → smoke test → GitHub Release |
+| Actions → rollback | `rollback.yml`: `kubectl rollout undo`, or deploy a given tag |
+
+Roll back by hand in one command: `ops/ssm-rollout.sh --undo`.
+
+The cluster API is private, so deploys run `kubectl` on the k3s server through
+AWS SSM Run Command (`ops/ssm-rollout.sh`). Learner Lab cannot create an OIDC role, so
+CD uses the lab's short-lived session credentials (≈4 h) as repository secrets;
+there is no long-lived key in GitHub.
