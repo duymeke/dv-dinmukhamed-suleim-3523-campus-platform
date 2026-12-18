@@ -1,0 +1,61 @@
+# Monitoring objects that need the kube-prometheus-stack CRDs (ops/install-monitoring.sh).
+# Scrape the app's /metrics (RED metrics: rate, errors, duration).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: dv-dinmukhamed-suleim-3523-app
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [dv-dinmukhamed-suleim-3523]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-app
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+# Variant alerts: 5xx rate > 5 %, p95 latency > 800 ms. Probe and metrics
+# routes are left out, so the numbers describe real user requests.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: dv-dinmukhamed-suleim-3523-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: internship-offers
+      rules:
+        - alert: HighErrorRate
+          expr: |
+            100 * sum(rate(http_requests_total{namespace="dv-dinmukhamed-suleim-3523", status=~"5..", route!~"/healthz|/readyz|/metrics"}[5m]))
+              / sum(rate(http_requests_total{namespace="dv-dinmukhamed-suleim-3523", route!~"/healthz|/readyz|/metrics"}[5m])) > 5
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: "5xx error rate is {{ $value | humanize }}% (> 5%)"
+            runbook: "README.md#troubleshooting-the-app-is-down"
+        - alert: HighLatencyP95
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace="dv-dinmukhamed-suleim-3523", route!~"/healthz|/readyz|/metrics"}[5m]))) > 0.8
+          for: 2m
+          labels: { severity: warning }
+          annotations:
+            summary: "p95 latency is {{ $value | humanizeDuration }} (> 800 ms)"
+        - alert: AppPodsRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace="dv-dinmukhamed-suleim-3523"}[15m]) > 3
+          labels: { severity: warning }
+          annotations:
+            summary: "{{ $labels.pod }} restarted more than 3 times in 15 min"
+        - alert: AppDatabaseDown
+          expr: max(db_up{namespace="dv-dinmukhamed-suleim-3523"}) == 0 or max(mysql_up) == 0
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: "MySQL does not answer"
+        - alert: BackupFailed
+          expr: kube_job_status_failed{namespace="dv-dinmukhamed-suleim-3523", job_name=~"dv-dinmukhamed-suleim-3523-backup.*"} > 0
+          labels: { severity: critical }
+          annotations:
+            summary: "Backup job {{ $labels.job_name }} failed"
