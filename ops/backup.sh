@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# MySQL backup -> gzip -> Google Cloud Storage.
+# MySQL backup -> gzip -> object storage (Amazon S3; gs:// also works).
 #
 # Usage:
 #   ops/backup.sh dump   <out-dir>                 mysqldump into <out-dir>/<db>-<UTC time>.sql.gz
-#   ops/backup.sh upload <file|dir> <gs://bucket/prefix>   copy dump(s) to the bucket
-#   ops/backup.sh all    <out-dir> <gs://bucket/prefix>    dump, then upload
+#   ops/backup.sh upload <file|dir> <s3://bucket/prefix>   copy dump(s) to the bucket
+#   ops/backup.sh all    <out-dir> <s3://bucket/prefix>    dump, then upload
 #
 # Environment:
 #   MYSQL_HOST (default mysql), MYSQL_PORT (3306), MYSQL_DATABASE (internships)
 #   MYSQL_USER (backup), MYSQL_PASSWORD or MYSQL_PASSWORD_FILE
 #
 # In Kubernetes the CronJob (schedule "14 3 * * *" UTC, the variant) runs
-# "dump" in a mysql image and "upload" in a google-cloud-cli image.
+# "dump" in a mysql image and "upload" in an aws-cli image (node IAM role).
 # Old backups are deleted by the bucket lifecycle rule (30 days), not here.
 set -euo pipefail
 
@@ -37,25 +37,34 @@ dump() {
     --no-tablespaces --set-gtid-purged=OFF --databases "$db" | gzip -9 >"$file"
   gzip -t "$file" || die "dump is not a valid gzip file"
   zcat "$file" | grep -q "CREATE TABLE" || die "dump has no tables"
-  sha256sum "$file" >"$file.sha256"
+  (cd "$out_dir" && sha256sum "$(basename "$file")" >"$(basename "$file").sha256")
   log "ok: $(du -h "$file" | cut -f1) $file"
   echo "$file"
 }
 
+copy_to() { # file, destination prefix
+  case "$2" in
+    s3://*) command -v aws >/dev/null || die "aws CLI not found"
+            aws s3 cp --only-show-errors "$1" "$2/$(basename "$1")" ;;
+    gs://*) command -v gcloud >/dev/null || die "gcloud not found"
+            gcloud storage cp "$1" "$2/" ;;
+    *) die "destination must be s3://bucket/prefix or gs://bucket/prefix" ;;
+  esac
+}
+
 upload() {
-  local src="$1" dest="${2%/}"
-  [[ "$dest" == gs://* ]] || die "destination must be gs://bucket/prefix"
-  command -v gcloud >/dev/null || die "gcloud not found"
+  local src="$1" dest="${2%/}" f
+  local files=()
   if [[ -d "$src" ]]; then
     shopt -s nullglob
-    local files=("$src"/*.sql.gz "$src"/*.sha256)
+    files=("$src"/*.sql.gz "$src"/*.sha256)
     ((${#files[@]})) || die "no dumps in $src"
-    gcloud storage cp "${files[@]}" "$dest/"
   else
     [[ -f "$src" ]] || die "no such file: $src"
-    gcloud storage cp "$src" "$src.sha256" "$dest/"
+    files=("$src" "$src.sha256")
   fi
-  log "uploaded to $dest/"
+  for f in "${files[@]}"; do copy_to "$f" "$dest"; done
+  log "uploaded ${#files[@]} file(s) to $dest/"
 }
 
 case "${1:-}" in
