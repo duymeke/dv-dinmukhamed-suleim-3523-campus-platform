@@ -35,6 +35,13 @@ spec:
       nodeSelector:
         node-role: data
       terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: mysql
           image: mysql:8.4.6
@@ -48,6 +55,11 @@ spec:
             - { name: MYSQL_APP_RO_PASSWORD_FILE, value: /run/secrets/mysql/app-ro-password }
             - { name: MYSQL_BACKUP_PASSWORD_FILE, value: /run/secrets/mysql/backup-password }
             - { name: MYSQL_EXPORTER_PASSWORD_FILE, value: /run/secrets/mysql/exporter-password }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false # accepted exception, see .trivyignore.yaml
+            capabilities:
+              drop: [ALL]
           resources:
             requests: { cpu: 250m, memory: 512Mi }
             limits: { cpu: "1", memory: 1Gi }

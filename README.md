@@ -220,7 +220,7 @@ DB password rotated → re-sync the Secret and `kubectl rollout restart`; data l
 | IaC scan | `trivy config` | HIGH/CRITICAL misconfiguration in Dockerfile, Terraform, manifests |
 | password policy | `ops/check-password-policy.sh` | a weak password is accepted or a strong one rejected |
 
-Accepted exceptions live in `.trivyignore`, one per line, each with a reason.
+Accepted exceptions live in `.trivyignore.yaml`, limited to specific files, each with a reason.
 
 ## Kubernetes (k3s)
 

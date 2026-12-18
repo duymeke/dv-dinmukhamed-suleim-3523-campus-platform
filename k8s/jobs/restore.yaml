@@ -16,6 +16,13 @@ spec:
         app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-restore
         db-client/mysql: "true"
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
       restartPolicy: Never
       initContainers:
         - name: fetch
@@ -23,7 +30,14 @@ spec:
           command: ["bash", "/ops/restore.sh", "fetch", "s3://dv-dinmukhamed-suleim-3523-backups/mysql", "/restore"]
           env:
             - { name: AWS_DEFAULT_REGION, value: us-east-1 }
+            - { name: HOME, value: /tmp }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
           volumeMounts:
+            - { name: tmp, mountPath: /tmp }
             - { name: work, mountPath: /restore }
             - { name: scripts, mountPath: /ops }
       containers:
@@ -34,11 +48,19 @@ spec:
             - { name: MYSQL_HOST, value: dv-dinmukhamed-suleim-3523-mysql }
             - { name: MYSQL_USER, value: admin }
             - { name: MYSQL_PASSWORD_FILE, value: /run/secrets/mysql/admin-password }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
           volumeMounts:
+            - { name: tmp, mountPath: /tmp }
             - { name: work, mountPath: /restore }
             - { name: scripts, mountPath: /ops }
             - { name: secrets, mountPath: /run/secrets/mysql, readOnly: true }
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: work
           emptyDir: {}
         - name: scripts

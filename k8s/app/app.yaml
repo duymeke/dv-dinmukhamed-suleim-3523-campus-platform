@@ -17,8 +17,6 @@ data:
   AWS_DEFAULT_REGION: us-east-1
   LOG_FORMAT: json
   LOG_LEVEL: INFO
-  PASSWORD_MIN_LENGTH: "15"
-  PASSWORD_REQUIRE_SYMBOL: "no"
 ---
 apiVersion: v1
 kind: Service
@@ -92,8 +90,11 @@ spec:
             - secretRef:
                 name: dv-dinmukhamed-suleim-3523-app
           env:
-            - name: APP_VERSION
+            - name: APP_VERSION # must stay first: ops/ssm-rollout.sh patches env/0
               value: APP_VERSION_VALUE
+            # password policy settings (variant), not secrets
+            - { name: PASSWORD_MIN_LENGTH, value: "15" }
+            - { name: PASSWORD_REQUIRE_SYMBOL, value: "no" }
           resources:
             requests: { cpu: 100m, memory: 160Mi }
             limits: { cpu: 500m, memory: 384Mi }

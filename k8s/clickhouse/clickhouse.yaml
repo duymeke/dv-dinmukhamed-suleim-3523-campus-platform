@@ -33,6 +33,13 @@ spec:
     spec:
       nodeSelector:
         node-role: data
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: clickhouse
           image: clickhouse/clickhouse-server:25.3
@@ -46,6 +53,11 @@ spec:
             - name: CLICKHOUSE_PASSWORD
               valueFrom:
                 secretKeyRef: { name: dv-dinmukhamed-suleim-3523-clickhouse, key: password }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false # accepted exception, see .trivyignore.yaml
+            capabilities:
+              drop: [ALL]
           resources:
             requests: { cpu: 200m, memory: 512Mi }
             limits: { cpu: "1", memory: 1536Mi }

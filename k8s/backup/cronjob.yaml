@@ -21,6 +21,13 @@ spec:
             app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-backup
             db-client/mysql: "true"
         spec:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
           restartPolicy: OnFailure
           initContainers:
             - name: dump
@@ -30,7 +37,13 @@ spec:
                 - { name: MYSQL_HOST, value: dv-dinmukhamed-suleim-3523-mysql }
                 - { name: MYSQL_USER, value: backup }
                 - { name: MYSQL_PASSWORD_FILE, value: /run/secrets/mysql/backup-password }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
               volumeMounts:
+                - { name: tmp, mountPath: /tmp }
                 - { name: work, mountPath: /backup }
                 - { name: scripts, mountPath: /ops }
                 - { name: secrets, mountPath: /run/secrets/mysql, readOnly: true }
@@ -40,10 +53,19 @@ spec:
               command: ["bash", "/ops/backup.sh", "upload", "/backup", "s3://dv-dinmukhamed-suleim-3523-backups/mysql"]
               env:
                 - { name: AWS_DEFAULT_REGION, value: us-east-1 }
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
               volumeMounts:
+                - { name: tmp, mountPath: /tmp }
                 - { name: work, mountPath: /backup }
                 - { name: scripts, mountPath: /ops }
           volumes:
+            - name: tmp
+              emptyDir: {}
             - name: work
               emptyDir: {}
             - name: scripts
