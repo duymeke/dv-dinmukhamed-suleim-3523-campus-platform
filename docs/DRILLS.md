@@ -27,6 +27,12 @@ aws ec2 start-instances --instance-ids $AGENT            # bring it back
 MySQL and ClickHouse live on the server node (local volumes), so this drill stops
 the agent. Losing the server node is the known single point of failure (ADR 0001).
 
+First run (2026-12-18): the app was unreachable for ~6 min although 3 app pods on
+the server were healthy. Cause: k3s runs ONE Traefik replica, and it was on the
+agent; Kubernetes evicts pods from an unreachable node only after 300 s.
+Fix: `k8s/cluster/traefik-ha.yaml` (2 Traefik replicas on different nodes, PDB)
+and 30 s tolerations for the app and Traefik. Second run: the app kept answering.
+
 ## 3. Rolling update and rollback
 
 ```bash
@@ -62,7 +68,7 @@ rolling restart -> app healthy, the old password is rejected.
 ```bash
 ops/load-test.sh start 2
 kubectl -n $NS scale statefulset $NS-mysql --replicas=0  # DB gone -> /api/items 5xx
-# Prometheus: kubectl -n monitoring port-forward svc/dv-dinmukhamed-suleim-3523-mon-prometheus 9090:9090
+# Prometheus: kubectl -n monitoring port-forward svc/dv-dinmukhamed-suleim-3523-prometheus 9090:9090
 # http://localhost:9090/alerts -> HighErrorRate Pending, then Firing after 2 min
 kubectl -n $NS scale statefulset $NS-mysql --replicas=1  # recover
 ops/load-test.sh stop

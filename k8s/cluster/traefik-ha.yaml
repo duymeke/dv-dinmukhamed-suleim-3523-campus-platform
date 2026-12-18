@@ -1,0 +1,40 @@
+# k3s ships Traefik (the ingress) with ONE replica. The node failure drill showed
+# that when that replica's node dies, the whole app is unreachable for ~5 min,
+# although app pods on the other node are healthy. This k3s HelmChartConfig makes
+# the ingress highly available:
+#   - 2 replicas, preferably on different nodes (preferred, so a rolling update
+#     with maxSurge still fits on 2 nodes)
+#   - a PodDisruptionBudget keeps at least 1 replica during drains
+#   - pods leave an unreachable/not-ready node after 30 s instead of 300 s
+# Applied by ops/install-addons.sh (lives outside the app kustomization because it
+# belongs to kube-system).
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    deployment:
+      replicas: 2
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: traefik
+    tolerations:
+      - key: node.kubernetes.io/unreachable
+        operator: Exists
+        effect: NoExecute
+        tolerationSeconds: 30
+      - key: node.kubernetes.io/not-ready
+        operator: Exists
+        effect: NoExecute
+        tolerationSeconds: 30
