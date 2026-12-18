@@ -14,10 +14,6 @@ data "aws_ami" "ubuntu" {
   }
 }
 
-data "aws_iam_instance_profile" "lab" {
-  name = var.instance_profile
-}
-
 resource "random_password" "k3s_token" {
   length  = 48
   special = false
@@ -32,7 +28,7 @@ resource "aws_instance" "server" {
   instance_type          = var.instance_type
   subnet_id              = aws_subnet.private[0].id
   vpc_security_group_ids = [aws_security_group.nodes.id]
-  iam_instance_profile   = data.aws_iam_instance_profile.lab.name
+  iam_instance_profile   = var.instance_profile # Learner Lab: existing profile, no IAM reads
 
   user_data = templatefile("${path.module}/templates/k3s-server.sh.tftpl", {
     k3s_channel = var.k3s_channel
@@ -67,7 +63,7 @@ resource "aws_instance" "agent" {
   instance_type          = var.instance_type
   subnet_id              = aws_subnet.private[1].id
   vpc_security_group_ids = [aws_security_group.nodes.id]
-  iam_instance_profile   = data.aws_iam_instance_profile.lab.name
+  iam_instance_profile   = var.instance_profile # Learner Lab: existing profile, no IAM reads
 
   user_data = templatefile("${path.module}/templates/k3s-agent.sh.tftpl", {
     k3s_channel = var.k3s_channel

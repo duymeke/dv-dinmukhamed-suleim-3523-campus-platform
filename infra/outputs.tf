@@ -22,11 +22,11 @@ output "ecr_repository" {
 }
 
 output "backup_bucket" {
-  value = aws_s3_bucket.this["backups"].bucket
+  value = terraform_data.bucket["backups"].input.name
 }
 
 output "files_bucket" {
-  value = aws_s3_bucket.this["files"].bucket
+  value = terraform_data.bucket["files"].input.name
 }
 
 output "log_group" {

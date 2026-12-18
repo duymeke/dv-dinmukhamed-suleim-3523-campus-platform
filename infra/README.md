@@ -30,6 +30,8 @@ Learner Lab limits and how they are handled:
 - no IAM role creation → nodes use the lab's `LabInstanceProfile`; pods reach AWS
   through the node role (IMDSv2, hop limit 2)
 - credentials expire every session → nothing long-lived is stored anywhere
+- the lab's service control policy denies reading S3 Object Lock settings, so buckets
+  are created by the AWS CLI inside Terraform (`terraform_data`) and configured by Terraform
 - instances stop when the lab session ends → k3s and all pods come back on the next start
 
 ## Deploy from zero
@@ -38,8 +40,8 @@ Learner Lab limits and how they are handled:
 # Learner Lab: Start Lab -> AWS Details -> AWS CLI: paste into ~/.aws/credentials
 aws sts get-caller-identity                     # check the session works
 
-cd infra/bootstrap && terraform init && terraform apply     # once: state bucket
-cd .. && terraform init && terraform apply                  # ~5 min, then ~5 min of node bootstrap
+infra/bootstrap/create-state-bucket.sh                      # once: state bucket (AWS CLI, see the script)
+cd infra && terraform init && terraform apply              # ~5 min, then ~5 min of node bootstrap
 ../ops/seed-secrets.sh                                      # random secret values
 ../ops/k3s-connect.sh                                       # keep running
 KUBECONFIG=~/.kube/dv-dinmukhamed-suleim-3523.yaml kubectl get nodes -o wide
@@ -55,5 +57,5 @@ no public IP, no security-group rule).
 
 ```bash
 terraform destroy    # everything except the state bucket
-cd bootstrap && terraform destroy
+aws s3 rb s3://dv-dinmukhamed-suleim-3523-tfstate --force   # at the very end
 ```
