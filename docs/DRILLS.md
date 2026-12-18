@@ -1,5 +1,20 @@
 # Drills (evidence for the report)
 
+## Results (2026-12-18)
+
+| Drill | Result |
+|---|---|
+| HPA at 70 % CPU | 8 load workers: CPU 422 % of request, replicas 2 → 6 (max) in ~1 min |
+| Node failure, run 1 | app down ~6 min: single Traefik on the stopped node, 300 s eviction |
+| Node failure, run 2 (after ADR 0006) | 8 failed probes in ~15 s, then only 200; pods moved in ~30 s |
+| Rolling update / rollback | `ops/ssm-rollout.sh 18c419818758` then `--undo` → back to v0.2.0 |
+| Backup → delete → restore | data deleted (`204`, `[]`), restore from S3 with checksum, data back |
+| Secret rotation | 5/5 steps, old password rejected, app healthy (one 502 during rollout → preStop added) |
+| Alert | MySQL scaled to 0: `AppDatabaseDown`, `HighErrorRate`, `HighLatencyP95` Pending → Firing |
+| Request tracing | `demo-defense-1` found in CloudWatch: pod, path, status 200, 5.6 ms |
+| DB not reachable from laptop | `nc 10.43.28.3 3306` → timed out; nodes have no public IP |
+
+
 All commands run from the repo root with kubectl connected (`ops/k3s-connect.sh`) and
 `NS=dv-dinmukhamed-suleim-3523`, `URL=<app_url from terraform output>`.
 

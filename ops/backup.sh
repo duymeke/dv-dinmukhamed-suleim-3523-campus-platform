@@ -13,7 +13,7 @@
 # In Kubernetes the CronJob (schedule "14 3 * * *" UTC, the variant) runs
 # "dump" in a mysql image and "upload" in an aws-cli image (node IAM role).
 # Old backups are deleted by the bucket lifecycle rule (30 days), not here.
-set -euo pipefail
+set -Eeuo pipefail
 
 usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; }
 log() { printf '%s backup: %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
@@ -30,6 +30,8 @@ dump() {
   command -v mysqldump >/dev/null || die "mysqldump not found"
   mkdir -p "$out_dir"
   file="$out_dir/${db}-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+  # never leave a partial dump behind: a failed attempt must not be uploaded later
+  trap 'rm -f "$file" "$file.sha256"' ERR
   log "dumping $db from ${MYSQL_HOST:-mysql}:${MYSQL_PORT:-3306} to $file"
   MYSQL_PWD="$(password)" mysqldump \
     -h "${MYSQL_HOST:-mysql}" -P "${MYSQL_PORT:-3306}" -u "${MYSQL_USER:-backup}" \
@@ -38,6 +40,7 @@ dump() {
   gzip -t "$file" || die "dump is not a valid gzip file"
   zcat "$file" | grep -q "CREATE TABLE" || die "dump has no tables"
   (cd "$out_dir" && sha256sum "$(basename "$file")" >"$(basename "$file").sha256")
+  trap - ERR
   log "ok: $(du -h "$file" | cut -f1) $file"
   echo "$file"
 }
