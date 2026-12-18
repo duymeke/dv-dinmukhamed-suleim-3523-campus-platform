@@ -41,4 +41,4 @@ helm upgrade --install "$P-mysql-exporter" prometheus-community/prometheus-mysql
 kubectl apply -f monitoring/monitoring.yaml -f monitoring/dashboard.yaml
 kubectl -n monitoring get pods
 echo "Grafana: kubectl -n monitoring port-forward svc/$P-mon-grafana 3000:80  -> http://localhost:3000 (admin / grafana-admin-password)"
-echo "Prometheus: kubectl -n monitoring port-forward svc/$P-mon-prometheus 9090:9090"
+echo "Prometheus: kubectl -n monitoring port-forward svc/$P-prometheus 9090:9090  (the chart trims its base name to 26 chars)"

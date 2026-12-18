@@ -70,6 +70,16 @@ spec:
         runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+      # leave an unreachable node after 30 s (default 300 s): found in the node drill
+      tolerations:
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
       # spread replicas over both nodes, so losing one node keeps the app up
       topologySpreadConstraints:
         - maxSkew: 1
