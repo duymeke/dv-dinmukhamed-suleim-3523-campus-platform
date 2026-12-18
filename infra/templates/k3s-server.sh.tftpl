@@ -1,0 +1,64 @@
+#!/bin/bash
+# k3s server bootstrap (cloud-init user data, runs once on first boot).
+set -euxo pipefail
+exec > >(tee -a /var/log/k3s-bootstrap.log) 2>&1
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y curl unzip jq
+
+# AWS CLI v2 (ECR login, S3) - uses the node's instance profile
+if ! command -v aws >/dev/null; then
+  curl -sSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip
+  unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install
+fi
+
+# k3s server. Traefik (ingress) and ServiceLB stay on: they listen on :80 of every node.
+curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL='${k3s_channel}' K3S_TOKEN='${k3s_token}' sh -s - server \
+  --node-label node-role=data \
+  --write-kubeconfig-mode 0600 \
+  --secrets-encryption
+
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+until k3s kubectl get nodes >/dev/null 2>&1; do sleep 5; done
+
+# ECR tokens live 12 h: refresh the image pull secret every 6 h.
+cat > /usr/local/bin/ecr-pull-secret.sh <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+REGION='${region}'
+REGISTRY='${registry}'
+NS='${namespace}'
+TOKEN=$(aws ecr get-login-password --region "$REGION")
+k3s kubectl get ns "$NS" >/dev/null 2>&1 || k3s kubectl create ns "$NS"
+k3s kubectl -n "$NS" create secret docker-registry ecr-pull \
+  --docker-server="$REGISTRY" --docker-username=AWS --docker-password="$TOKEN" \
+  --dry-run=client -o yaml | k3s kubectl apply -f -
+echo "ecr-pull secret refreshed in $NS"
+SCRIPT
+chmod 0755 /usr/local/bin/ecr-pull-secret.sh
+
+cat > /etc/systemd/system/ecr-pull-secret.service <<'UNIT'
+[Unit]
+Description=Refresh the ECR image pull secret
+After=k3s.service network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ecr-pull-secret.sh
+UNIT
+
+cat > /etc/systemd/system/ecr-pull-secret.timer <<'UNIT'
+[Unit]
+Description=Refresh the ECR image pull secret every 6 hours
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=6h
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now ecr-pull-secret.timer
+/usr/local/bin/ecr-pull-secret.sh || true
+echo "k3s server bootstrap done"
