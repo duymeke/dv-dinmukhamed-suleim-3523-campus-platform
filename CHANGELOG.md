@@ -6,6 +6,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Terraform: a new Ubuntu AMI no longer makes `plan` replace both k3s nodes (`ignore_changes = [ami]`).
+
 ## [1.0.0] - 2026-12-19
 
 ### Added

@@ -55,6 +55,14 @@ resource "aws_instance" "server" {
     role = "k3s-server"
   }
 
+  # Canonical publishes a new Ubuntu AMI every few weeks. Without this, every new AMI
+  # would make "terraform plan" replace both nodes (and wipe the k3s cluster).
+  # A new AMI is used when a node is created from zero (destroy/apply); running
+  # nodes get security updates from Ubuntu unattended-upgrades.
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
   depends_on = [aws_nat_gateway.nat, aws_route_table_association.private]
 }
 
@@ -86,6 +94,14 @@ resource "aws_instance" "agent" {
   tags = {
     Name = "${var.prefix}-k3s-agent"
     role = "k3s-agent"
+  }
+
+  # Canonical publishes a new Ubuntu AMI every few weeks. Without this, every new AMI
+  # would make "terraform plan" replace both nodes (and wipe the k3s cluster).
+  # A new AMI is used when a node is created from zero (destroy/apply); running
+  # nodes get security updates from Ubuntu unattended-upgrades.
+  lifecycle {
+    ignore_changes = [ami]
   }
 
   depends_on = [aws_nat_gateway.nat, aws_route_table_association.private]
