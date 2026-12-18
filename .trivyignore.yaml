@@ -1,0 +1,13 @@
+# Accepted Trivy findings. Each one has a reason. Review before every release.
+# (YAML format, so an exception can be limited to specific files.)
+misconfigurations:
+  - id: KSV-0014
+    paths:
+      - "k8s/mysql/mysql.yaml"
+      - "k8s/clickhouse/clickhouse.yaml"
+    statement: >-
+      MySQL and ClickHouse write sockets, pid and temp files outside their data
+      volume. They already run as non-root with all capabilities dropped and no
+      privilege escalation, are ClusterIP-only behind NetworkPolicies on a private
+      node. Read-only root for databases is future work (needs emptyDirs for
+      /var/run/mysqld, /tmp and ClickHouse tmp paths, tested on a copy first).

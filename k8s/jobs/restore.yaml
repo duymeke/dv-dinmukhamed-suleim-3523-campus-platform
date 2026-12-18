@@ -1,0 +1,72 @@
+# Restore drill: loads the NEWEST backup from S3 into MySQL (replaces the tables in the dump).
+#   kubectl -n dv-dinmukhamed-suleim-3523 delete job dv-dinmukhamed-suleim-3523-restore --ignore-not-found
+#   kubectl -n dv-dinmukhamed-suleim-3523 apply -f k8s/jobs/restore.yaml
+#   kubectl -n dv-dinmukhamed-suleim-3523 logs -f job/dv-dinmukhamed-suleim-3523-restore --all-containers
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dv-dinmukhamed-suleim-3523-restore
+  namespace: dv-dinmukhamed-suleim-3523
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-restore
+        db-client/mysql: "true"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      restartPolicy: Never
+      initContainers:
+        - name: fetch
+          image: amazon/aws-cli:2.22.0
+          command: ["bash", "/ops/restore.sh", "fetch", "s3://dv-dinmukhamed-suleim-3523-backups/mysql", "/restore"]
+          env:
+            - { name: AWS_DEFAULT_REGION, value: us-east-1 }
+            - { name: HOME, value: /tmp }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: work, mountPath: /restore }
+            - { name: scripts, mountPath: /ops }
+      containers:
+        - name: load
+          image: mysql:8.4.6
+          command: ["bash", "-c", "bash /ops/restore.sh load \"$(ls /restore/*.sql.gz | tail -1)\" --yes"]
+          env:
+            - { name: MYSQL_HOST, value: dv-dinmukhamed-suleim-3523-mysql }
+            - { name: MYSQL_USER, value: admin }
+            - { name: MYSQL_PASSWORD_FILE, value: /run/secrets/mysql/admin-password }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: work, mountPath: /restore }
+            - { name: scripts, mountPath: /ops }
+            - { name: secrets, mountPath: /run/secrets/mysql, readOnly: true }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: work
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: dv-dinmukhamed-suleim-3523-ops-scripts
+            defaultMode: 0555
+        - name: secrets
+          secret:
+            secretName: dv-dinmukhamed-suleim-3523-mysql

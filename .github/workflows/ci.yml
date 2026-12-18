@@ -64,7 +64,7 @@ jobs:
           echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
           sudo apt-get update -q && sudo apt-get install -y -q trivy
       - name: scan Dockerfile, Terraform and Kubernetes manifests
-        run: trivy config --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore .
+        run: trivy config --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml .
 
   image:
     name: build and image scan (trivy)
@@ -81,7 +81,7 @@ jobs:
           echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
           sudo apt-get update -q && sudo apt-get install -y -q trivy
       - name: fail on HIGH/CRITICAL vulnerabilities
-        run: trivy image --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed --ignorefile .trivyignore internship-offers:${{ github.sha }}
+        run: trivy image --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed --ignorefile .trivyignore.yaml internship-offers:${{ github.sha }}
 
   password-policy:
     name: password policy check

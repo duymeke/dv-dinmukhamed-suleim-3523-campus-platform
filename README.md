@@ -220,4 +220,27 @@ DB password rotated → re-sync the Secret and `kubectl rollout restart`; data l
 | IaC scan | `trivy config` | HIGH/CRITICAL misconfiguration in Dockerfile, Terraform, manifests |
 | password policy | `ops/check-password-policy.sh` | a weak password is accepted or a strong one rejected |
 
-Accepted exceptions live in `.trivyignore`, one per line, each with a reason.
+Accepted exceptions live in `.trivyignore.yaml`, limited to specific files, each with a reason.
+
+## Kubernetes (k3s)
+
+Manifests are in [`k8s/`](k8s/) (Kustomize). Everything is in namespace
+`dv-dinmukhamed-suleim-3523`; every object name starts with the prefix.
+
+| Object | Details |
+|---|---|
+| app Deployment | 2+ replicas spread over both nodes, requests/limits, liveness `/healthz`, readiness `/readyz`, non-root, read-only root FS, `maxUnavailable: 0` |
+| HPA | 2–6 replicas, target **70 %** CPU |
+| Ingress | Traefik, behind the ALB |
+| MySQL, ClickHouse | StatefulSets on the server node, local-path volumes, ClusterIP only |
+| NetworkPolicies | default deny; MySQL/ClickHouse only from labelled clients |
+| Secrets | External Secrets Operator ← AWS Secrets Manager (node role, no keys) |
+| backup CronJob | `14 3 * * *` UTC → S3; restore drill: `k8s/jobs/restore.yaml` |
+
+```bash
+ops/k3s-connect.sh &                         # kubectl over SSM
+export KUBECONFIG=~/.kube/dv-dinmukhamed-suleim-3523.yaml
+ops/install-addons.sh                        # External Secrets Operator (once)
+ops/deploy.sh <git-sha|vX.Y.Z>               # apply everything, wait for rollout
+ops/verify-db-roles.sh k8s                   # least-privilege proof in the cluster
+```

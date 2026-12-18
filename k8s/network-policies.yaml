@@ -1,0 +1,72 @@
+# Default: nothing may connect to pods in this namespace. Then allow only what is needed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dv-dinmukhamed-suleim-3523-default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# The app: from Traefik (kube-system) and Prometheus (monitoring).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dv-dinmukhamed-suleim-3523-allow-app
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-app
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 8000
+---
+# MySQL: only from pods labelled db-client/mysql=true (app, backup, restore, exporter).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dv-dinmukhamed-suleim-3523-allow-mysql
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-mysql
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              db-client/mysql: "true"
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 3306
+---
+# ClickHouse: from the app and from Grafana (monitoring).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dv-dinmukhamed-suleim-3523-allow-clickhouse
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-clickhouse
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              db-client/clickhouse: "true"
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 8123
+        - port: 9000
