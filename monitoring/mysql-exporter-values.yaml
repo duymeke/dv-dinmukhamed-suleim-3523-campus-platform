@@ -1,0 +1,13 @@
+# Helm values for prometheus-mysql-exporter: MySQL health for Grafana and alerts.
+fullnameOverride: dv-dinmukhamed-suleim-3523-mysql-exporter
+mysql:
+  host: dv-dinmukhamed-suleim-3523-mysql.dv-dinmukhamed-suleim-3523.svc.cluster.local
+  port: 3306
+  user: exporter
+  existingPasswordSecret:
+    name: dv-dinmukhamed-suleim-3523-mysql-exporter
+    key: password
+serviceMonitor:
+  enabled: true
+resources:
+  requests: { cpu: 10m, memory: 32Mi }

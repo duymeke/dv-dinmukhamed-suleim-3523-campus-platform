@@ -260,3 +260,24 @@ The cluster API is private, so deploys run `kubectl` on the k3s server through
 AWS SSM Run Command (`ops/ssm-rollout.sh`). Learner Lab cannot create an OIDC role, so
 CD uses the lab's short-lived session credentials (≈4 h) as repository secrets;
 there is no long-lived key in GitHub.
+
+## Monitoring and alerts
+
+`ops/install-monitoring.sh` installs kube-prometheus-stack, the MySQL exporter, a
+ServiceMonitor for the app, the alert rules and the Grafana dashboard
+(`monitoring/`). Grafana and Prometheus are not exposed to the internet:
+
+```bash
+kubectl -n monitoring port-forward svc/dv-dinmukhamed-suleim-3523-mon-grafana 3000:80
+```
+
+| Alert | Fires when |
+|---|---|
+| `HighErrorRate` | 5xx responses > **5 %** of user requests for 2 min |
+| `HighLatencyP95` | p95 latency > **800 ms** for 2 min |
+| `AppPodsRestarting` | more than 3 restarts in 15 min |
+| `AppDatabaseDown` | MySQL does not answer |
+| `BackupFailed` | the backup CronJob failed |
+
+Dashboard: requests/s, error %, p95 (with the alert lines), replicas and restarts,
+node CPU and memory, MySQL, and offer events per hour from ClickHouse.

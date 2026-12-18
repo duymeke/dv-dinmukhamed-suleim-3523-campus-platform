@@ -1,0 +1,70 @@
+# Helm values for kube-prometheus-stack (Prometheus, Alertmanager, Grafana,
+# node-exporter, kube-state-metrics), sized for two t3.large nodes.
+# Install: ops/install-monitoring.sh
+fullnameOverride: dv-dinmukhamed-suleim-3523-mon
+
+# k3s runs these inside the k3s binary; there is nothing separate to scrape
+kubeEtcd: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeProxy: { enabled: false }
+
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    scrapeInterval: 15s
+    # pick up ServiceMonitors / PrometheusRules from every namespace
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests: { storage: 5Gi }
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+
+grafana:
+  admin:
+    existingSecret: dv-dinmukhamed-suleim-3523-grafana-admin # from AWS Secrets Manager (ExternalSecret)
+    userKey: admin-user
+    passwordKey: admin-password
+  plugins:
+    - grafana-clickhouse-datasource
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+  envFromSecret: dv-dinmukhamed-suleim-3523-grafana-datasources
+  additionalDataSources:
+    - name: ClickHouse
+      type: grafana-clickhouse-datasource
+      uid: clickhouse
+      jsonData:
+        host: dv-dinmukhamed-suleim-3523-clickhouse.dv-dinmukhamed-suleim-3523.svc.cluster.local
+        port: 8123
+        protocol: http
+        username: reader
+        defaultDatabase: internships
+      secureJsonData:
+        password: $CLICKHOUSE_READER_PASSWORD
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
