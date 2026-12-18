@@ -81,10 +81,14 @@ spec:
           effect: NoExecute
           tolerationSeconds: 30
       # spread replicas over both nodes, so losing one node keeps the app up
+      # DoNotSchedule: never both replicas on one node (seen in the drill with
+      # ScheduleAnyway). nodeTaintsPolicy Honor: a dead (tainted) node is not
+      # counted, so replacement pods can still start on the healthy node.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: dv-dinmukhamed-suleim-3523-app

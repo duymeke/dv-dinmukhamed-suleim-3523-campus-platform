@@ -8,6 +8,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - Node failure drill: the single Traefik replica was a single point of failure. Traefik now runs 2 replicas on different nodes with a PDB; app and Traefik leave an unreachable node after 30 s.
+- App replicas must spread over both nodes (`DoNotSchedule`, taints honored); before, both could land on one node.
 - Docs: Prometheus service name (the chart trims its base name).
 
 ## [0.2.0] - 2026-12-18
