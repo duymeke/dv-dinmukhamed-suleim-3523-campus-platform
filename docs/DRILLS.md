@@ -1,0 +1,77 @@
+# Drills (evidence for the report)
+
+All commands run from the repo root with kubectl connected (`ops/k3s-connect.sh`) and
+`NS=dv-dinmukhamed-suleim-3523`, `URL=<app_url from terraform output>`.
+
+## 1. HPA scale-out at 70 % CPU
+
+```bash
+ops/load-test.sh start 8
+kubectl -n $NS get hpa -w          # TARGETS goes above 70%, REPLICAS 2 -> 3..6
+ops/load-test.sh stop              # replicas go back to 2 after ~2-5 min
+```
+Evidence: `get hpa -w` output, Grafana "App replicas" panel.
+
+## 2. Node failure (k3s-2-nodes)
+
+```bash
+kubectl get pods -n $NS -o wide                          # app pods on both nodes
+AGENT=$(cd infra && terraform output -raw agent_instance_id)
+aws ec2 stop-instances --instance-ids $AGENT             # kill the agent node
+kubectl get nodes -w                                     # agent -> NotReady (~40 s)
+while true; do curl -s -o /dev/null -w "%{http_code} " $URL/healthz; sleep 1; done
+                                                         # keeps answering 200
+kubectl get pods -n $NS -o wide                          # pods rescheduled on the server
+aws ec2 start-instances --instance-ids $AGENT            # bring it back
+```
+MySQL and ClickHouse live on the server node (local volumes), so this drill stops
+the agent. Losing the server node is the known single point of failure (ADR 0001).
+
+## 3. Rolling update and rollback
+
+```bash
+# any merge to main deploys a new image (CD); then:
+kubectl -n $NS rollout history deploy/$NS-app
+ops/ssm-rollout.sh --undo                 # or Actions -> rollback -> Run workflow
+curl -s $URL/info                         # version is the previous one
+```
+
+## 4. Backup and restore
+
+```bash
+kubectl -n $NS create job --from=cronjob/$NS-backup backup-manual-1
+kubectl -n $NS logs -f job/backup-manual-1 --all-containers
+aws s3 ls s3://dv-dinmukhamed-suleim-3523-backups/mysql/
+curl -s $URL/api/items                                   # note the data
+curl -s -X DELETE $URL/api/items/1                       # "lose" data
+kubectl -n $NS apply -f k8s/jobs/restore.yaml
+kubectl -n $NS logs -f job/$NS-restore --all-containers
+curl -s $URL/api/items                                   # data is back
+```
+
+## 5. Secret rotation
+
+```bash
+ops/rotate-db-password.sh $URL
+```
+New value in Secrets Manager -> MySQL `ALTER USER` -> External Secrets re-sync ->
+rolling restart -> app healthy, the old password is rejected.
+
+## 6. Trigger an alert on purpose (HighErrorRate > 5 %)
+
+```bash
+ops/load-test.sh start 2
+kubectl -n $NS scale statefulset $NS-mysql --replicas=0  # DB gone -> /api/items 5xx
+# Prometheus: kubectl -n monitoring port-forward svc/dv-dinmukhamed-suleim-3523-mon-prometheus 9090:9090
+# http://localhost:9090/alerts -> HighErrorRate Pending, then Firing after 2 min
+kubectl -n $NS scale statefulset $NS-mysql --replicas=1  # recover
+ops/load-test.sh stop
+```
+
+## 7. Follow one request in the logs
+
+```bash
+curl -s -H 'x-request-id: demo-defense-1' $URL/api/items >/dev/null
+sleep 20
+ops/find-request.sh demo-defense-1
+```

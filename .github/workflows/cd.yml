@@ -20,8 +20,10 @@ on:
 permissions:
   contents: write # create GitHub Releases
 
+# One queue per branch/tag. A single shared queue let GitHub drop a pending
+# main build when a tag run arrived, so the tagged commit had no image.
 concurrency:
-  group: cd
+  group: cd-${{ github.ref }}
   cancel-in-progress: false
 
 env:
